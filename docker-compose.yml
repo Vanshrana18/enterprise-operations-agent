@@ -1,0 +1,33 @@
+# Local development infrastructure for Enterprise Operations Agent.
+# Reads configuration from the repository-root `.env` file (see `.env.example`).
+#
+#   docker compose up -d        start PostgreSQL + pgvector
+#   docker compose down         stop (data is kept in the named volume)
+#   docker compose down -v      stop and DELETE all local database data
+name: enterprise-operations-agent
+
+services:
+  postgres:
+    # Pinned image: PostgreSQL 17 with the pgvector extension pre-installed.
+    image: pgvector/pgvector:0.8.1-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set in .env}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB:-eoa_test}
+    ports:
+      # Bound to loopback only: the development database is not exposed to the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - eoa_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  eoa_pgdata:
