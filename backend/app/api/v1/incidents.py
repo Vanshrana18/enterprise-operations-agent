@@ -6,11 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import DbSession, PagingParams, require_permission
+from app.domain.actor import Actor
 from app.domain.permissions import Permission
 from app.schemas.common import Page
 from app.schemas.incidents import IncidentCreate, IncidentRead, TimelineEvent
 from app.services import incidents as incident_service
-from app.services.auth import Actor
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 

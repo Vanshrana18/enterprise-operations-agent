@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
     api_docs_enabled: bool = True
 
-    postgres_host: str = Field(default="localhost", min_length=1)
+    postgres_host: str = Field(default="127.0.0.1", min_length=1)
     postgres_port: int = Field(default=5432, ge=1, le=65535)
     postgres_user: str = Field(min_length=1)
     postgres_password: SecretStr
@@ -50,6 +50,9 @@ class Settings(BaseSettings):
 
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_statement_timeout_ms: int = Field(default=15_000, ge=100, le=300_000)
+
+    # Scenario loaded by the deterministic simulated operations environment.
+    simulation_scenario: Literal["healthy", "orders_web_outage"] = "orders_web_outage"
 
     @model_validator(mode="after")
     def _enforce_environment_rules(self) -> Settings:

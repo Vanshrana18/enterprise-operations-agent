@@ -1,8 +1,11 @@
-"""Input schemas for the initial operational tools.
+"""Input and output schemas for the initial operational tools.
 
-These models are the validation boundary for arguments proposed by a model.
+Input models are the validation boundary for arguments proposed by a model.
 All of them forbid unknown fields, use strict types (no silent coercion from
 model-generated strings) and bound every range, limit and list length.
+
+Output models are what the gateway returns. Every observation carries a
+timestamp and a ``source_reference`` so findings can cite their evidence.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -84,3 +87,96 @@ class RestartTestServiceInput(ToolInput):
     service_id: uuid.UUID
     idempotency_key: IdempotencyKey
     approved_action_id: uuid.UUID
+
+
+# --------------------------------------------------------------------------- outputs
+
+
+class ToolOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class HealthStatus(StrEnum):
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    DOWN = "down"
+
+
+class DeploymentStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    ROLLED_BACK = "rolled_back"
+
+
+class ComponentHealth(ToolOutput):
+    name: str
+    status: HealthStatus
+    detail: str
+
+
+class ServiceHealthOutput(ToolOutput):
+    service_id: uuid.UUID
+    service_name: str
+    status: HealthStatus
+    observed_at: datetime
+    components: tuple[ComponentHealth, ...]
+    source_reference: str
+
+
+class LogEntry(ToolOutput):
+    timestamp: datetime
+    severity: LogSeverity
+    component: str
+    message: str
+    source_reference: str
+
+
+class ServiceLogsOutput(ToolOutput):
+    service_id: uuid.UUID
+    service_name: str
+    observed_at: datetime
+    entries: tuple[LogEntry, ...]
+    truncated: bool
+
+
+class MetricSample(ToolOutput):
+    timestamp: datetime
+    value: float
+
+
+class MetricSeries(ToolOutput):
+    name: str
+    unit: str
+    step_seconds: int
+    samples: tuple[MetricSample, ...]
+
+
+class ResourceMetricsOutput(ToolOutput):
+    resource_id: str
+    service_id: uuid.UUID
+    observed_at: datetime
+    series: tuple[MetricSeries, ...]
+    source_reference: str
+
+
+class Deployment(ToolOutput):
+    deployment_id: str
+    version: str
+    deployed_at: datetime
+    status: DeploymentStatus
+    source_reference: str
+
+
+class RecentDeploymentsOutput(ToolOutput):
+    service_id: uuid.UUID
+    service_name: str
+    observed_at: datetime
+    deployments: tuple[Deployment, ...]
+
+
+class RestartTestServiceOutput(ToolOutput):
+    operation_id: str
+    service_id: uuid.UUID
+    status: Literal["completed"]
+    accepted_at: datetime
+    replayed: bool

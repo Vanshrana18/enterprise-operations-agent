@@ -10,10 +10,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.errors import AuthenticationError, PermissionDeniedError
+from app.domain.actor import Actor
 from app.domain.permissions import Permission
 from app.persistence.db import get_db
 from app.schemas.common import MAX_PAGE_SIZE
-from app.services.auth import Actor, authenticate_token
+from app.services.auth import authenticate_token
 
 DbSession = Annotated[Session, Depends(get_db)]
 

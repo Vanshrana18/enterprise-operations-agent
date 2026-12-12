@@ -15,12 +15,23 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
+from app.core.redaction import REDACTED
 from app.domain.enums import Criticality, Environment, Severity
 from app.domain.permissions import Role as RoleName
 from app.main import create_app
 from app.persistence.db import get_db
 from app.persistence.models import AuditEvent, Role, Service, Tenant, User
-from app.services.auth import authenticate_token, issue_token
+from app.services.audit import TOOL_INVOCATION_RESOURCE
+from app.services.auth import actor_for_user, authenticate_token, issue_token
+from app.services.diagnostics import build_tool_gateway
+from app.simulation.environment import Scenario, SimulatedOperationsEnvironment
+from app.tools.contracts import (
+    HealthStatus,
+    ResourceMetricsOutput,
+    ServiceHealthOutput,
+    ServiceLogsOutput,
+)
+from app.tools.gateway import ToolOutcome
 from tests.conftest import make_test_settings
 
 pytestmark = pytest.mark.integration
@@ -163,3 +174,96 @@ def test_expired_token_is_rejected(db_session: Session) -> None:
     )
     db_session.flush()
     assert authenticate_token(db_session, expired) is None
+
+
+def test_tool_gateway_db_directory_tenant_isolation_and_audit(db_session: Session) -> None:
+    tenant_a = Tenant(slug=f"gw-a-{uuid.uuid4().hex[:8]}", name="Gateway Tenant A")
+    tenant_b = Tenant(slug=f"gw-b-{uuid.uuid4().hex[:8]}", name="Gateway Tenant B")
+    db_session.add_all([tenant_a, tenant_b])
+    db_session.flush()
+
+    user_a, _ = _create_user_with_token(db_session, tenant_a, "alice", RoleName.OPERATIONS_ENGINEER)
+    user_b, _ = _create_user_with_token(db_session, tenant_b, "bob", RoleName.OPERATIONS_ENGINEER)
+    actor_a = actor_for_user(user_a)
+    actor_b = actor_for_user(user_b)
+
+    svc_a = Service(
+        tenant_id=tenant_a.id,
+        name="orders-web",
+        environment=Environment.TEST,
+        owner_team="commerce",
+        criticality=Criticality.HIGH,
+        attributes={"resources": ["orders-web-app", "orders-web-lb"]},
+    )
+    db_session.add(svc_a)
+    db_session.commit()
+
+    anchor = datetime.now(UTC)
+    env = SimulatedOperationsEnvironment(Scenario.ORDERS_WEB_OUTAGE, clock=lambda: anchor)
+    gw = build_tool_gateway(db_session, adapter=env)
+
+    # 1. Tenant A reads health, logs (redacted) and metrics via JSONB resources lookup
+    health = gw.invoke(actor_a, "get_service_health", {"service_id": str(svc_a.id)})
+    assert health.succeeded
+    assert isinstance(health.output, ServiceHealthOutput)
+    assert health.output.status is HealthStatus.DOWN
+
+    window = {
+        "start": (anchor - timedelta(minutes=30)).isoformat(),
+        "end": anchor.isoformat(),
+    }
+    logs = gw.invoke(
+        actor_a,
+        "query_service_logs",
+        {"service_id": str(svc_a.id), "time_range": window, "min_severity": "error"},
+    )
+    assert logs.succeeded
+    assert isinstance(logs.output, ServiceLogsOutput)
+    assert REDACTED in "\n".join(e.message for e in logs.output.entries)
+
+    metrics = gw.invoke(
+        actor_a,
+        "get_resource_metrics",
+        {
+            "resource_id": "orders-web-app",
+            "metric_names": ["memory.utilization"],
+            "time_range": window,
+        },
+    )
+    assert metrics.succeeded
+    assert isinstance(metrics.output, ResourceMetricsOutput)
+    assert metrics.output.service_id == svc_a.id
+
+    # 2. Tenant B cannot resolve Tenant A's service or resource
+    denied_svc = gw.invoke(actor_b, "get_service_health", {"service_id": str(svc_a.id)})
+    assert denied_svc.outcome is ToolOutcome.REJECTED
+    assert denied_svc.error_code == "unknown_target"
+
+    denied_res = gw.invoke(
+        actor_b,
+        "get_resource_metrics",
+        {
+            "resource_id": "orders-web-app",
+            "metric_names": ["memory.utilization"],
+            "time_range": window,
+        },
+    )
+    assert denied_res.outcome is ToolOutcome.REJECTED
+    assert denied_res.error_code == "unknown_target"
+
+    # 3. Every invocation (including rejections) was persisted to audit_events
+    a_events = db_session.scalars(
+        select(AuditEvent).where(
+            AuditEvent.tenant_id == tenant_a.id,
+            AuditEvent.resource_type == TOOL_INVOCATION_RESOURCE,
+        )
+    ).all()
+    b_events = db_session.scalars(
+        select(AuditEvent).where(
+            AuditEvent.tenant_id == tenant_b.id,
+            AuditEvent.resource_type == TOOL_INVOCATION_RESOURCE,
+        )
+    ).all()
+    assert len(a_events) == 3
+    assert len(b_events) == 2
+    assert all(e.event_type == "tool.invoked" for e in [*a_events, *b_events])

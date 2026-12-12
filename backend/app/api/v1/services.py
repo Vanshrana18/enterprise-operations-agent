@@ -6,11 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.api.deps import DbSession, PagingParams, require_permission
+from app.domain.actor import Actor
 from app.domain.permissions import Permission
 from app.schemas.common import Page
 from app.schemas.services import ServiceRead
 from app.services import service_catalog
-from app.services.auth import Actor
 
 router = APIRouter(prefix="/services", tags=["services"])
 

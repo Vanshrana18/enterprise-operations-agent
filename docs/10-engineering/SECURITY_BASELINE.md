@@ -14,12 +14,13 @@ Security controls implemented in the initial foundation, mapped to
 | Append-only audit trail | PostgreSQL triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on `audit_events`; audit metadata stores identifiers/classifications, never free-text or secrets | `backend/alembic/versions/20261211_0001_initial_foundation_schema.py`, `backend/app/services/audit.py` |
 | Strict input validation | `StrictRequest` (`extra="forbid"`, `str_strip_whitespace=True`) and bounded field lengths matching DB `CHECK` constraints | `backend/app/schemas/common.py`, `backend/app/schemas/incidents.py` |
 | Tool allowlisting & strict schemas | `TOOL_CATALOGUE` rejects unknown tools; `ToolInput` forbids extra keys and disables type coercion; state-changing tools must require approval and an `idempotency_key` | `backend/app/tools/contracts.py`, `backend/app/tools/catalogue.py` |
+| Fail-closed read-only tool gateway | 9-step fixed pipeline: invocation budget, allowlist, RBAC permission, side-effect gate (all state-changing tools denied until Stage 4), strict arg validation (raw values excluded from audit), tenant-scoped target resolution, bounded worker timeout, pattern-based output secret redaction, fail-closed durable audit | `backend/app/tools/gateway.py`, `backend/app/core/redaction.py`, `backend/app/services/diagnostics.py` |
 | Safe error handling & logging | Unified JSON error envelope; 422 drops raw submitted `input`/`ctx`; 500 hides internals; JSON logs mask sensitive keys; `X-Correlation-ID` is regex-validated before echoing | `backend/app/core/errors.py`, `backend/app/core/logging.py`, `backend/app/core/middleware.py` |
 | Local network surface | Docker Compose binds PostgreSQL to `127.0.0.1` only; SQLAlchemy enforces `statement_timeout` per connection | `docker-compose.yml`, `backend/app/persistence/db.py` |
 
 ## Planned controls (upcoming stages)
 
 - **Stage 2 (RAG):** SQL-level tenant/ACL filtering before embedding context assembly; secret scanning before embedding ingestion.
-- **Stage 3 (Diagnostics & Investigator):** Tool gateway permission + timeout + redaction enforcement; prompt-injection delimiting; negative tests for prompt injection in incident descriptions and runbooks.
+- **Stage 3 (Investigator):** Prompt-injection delimiting, structured output validation/repair, and negative tests for prompt injection in incident descriptions and runbooks.
 - **Stage 4 (Policy & Execution):** Canonical argument hash binding on approvals, expiry, one-time consumption, idempotent execution ledger.
 - **Pre-production:** OIDC/SSO identity provider replacing or complementing interim bearer tokens; dedicated least-privilege PostgreSQL role without DDL/trigger privileges; dependency vulnerability scanning in CI.

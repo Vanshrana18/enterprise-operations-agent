@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session
@@ -21,17 +21,40 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_test_settings(**overrides: object) -> Settings:
-    defaults: dict[str, object] = {
-        "app_env": "test",
-        "log_level": "WARNING",
-        "api_docs_enabled": True,
-        "postgres_host": os.environ.get("POSTGRES_HOST", "localhost"),
-        "postgres_port": int(os.environ.get("POSTGRES_PORT", "5432")),
-        "postgres_user": os.environ.get("POSTGRES_USER", "eoa"),
-        "postgres_password": SecretStr(os.environ.get("POSTGRES_PASSWORD", "test-only-password")),
-        "postgres_db": os.environ.get("POSTGRES_DB", "eoa"),
-        "postgres_test_db": os.environ.get("POSTGRES_TEST_DB", "eoa_test"),
-    }
+    """Build test settings, picking up local ``.env`` DB credentials when present."""
+    try:
+        base = Settings()
+        defaults: dict[str, object] = {
+            "app_env": "test",
+            "log_level": "WARNING",
+            "api_docs_enabled": True,
+            "postgres_host": base.postgres_host,
+            "postgres_port": base.postgres_port,
+            "postgres_user": base.postgres_user,
+            "postgres_password": base.postgres_password,
+            "postgres_db": base.postgres_db,
+            "postgres_test_db": base.postgres_test_db,
+            "db_pool_size": base.db_pool_size,
+            "db_statement_timeout_ms": base.db_statement_timeout_ms,
+            "simulation_scenario": base.simulation_scenario,
+        }
+    except ValidationError:
+        defaults = {
+            "app_env": "test",
+            "log_level": "WARNING",
+            "api_docs_enabled": True,
+            "postgres_host": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
+            "postgres_port": int(os.environ.get("POSTGRES_PORT", "5432")),
+            "postgres_user": os.environ.get("POSTGRES_USER", "eoa"),
+            "postgres_password": SecretStr(
+                os.environ.get("POSTGRES_PASSWORD", "test-only-password")
+            ),
+            "postgres_db": os.environ.get("POSTGRES_DB", "eoa"),
+            "postgres_test_db": os.environ.get("POSTGRES_TEST_DB", "eoa_test"),
+            "db_pool_size": 5,
+            "db_statement_timeout_ms": 15_000,
+            "simulation_scenario": "orders_web_outage",
+        }
     defaults.update(overrides)
     return Settings.model_construct(**defaults)  # type: ignore[arg-type]
 
@@ -64,10 +87,15 @@ def pg_engine() -> Iterator[Engine]:
 
 @pytest.fixture()
 def db_session(pg_engine: Engine) -> Iterator[Session]:
-    """Transactional session rolled back after each integration test."""
+    """Transactional session using savepoints so ``session.commit()`` rolls back cleanly."""
     connection = pg_engine.connect()
     transaction = connection.begin()
-    session = Session(bind=connection, autoflush=False, expire_on_commit=False)
+    session = Session(
+        bind=connection,
+        join_transaction_mode="create_savepoint",
+        autoflush=False,
+        expire_on_commit=False,
+    )
     try:
         yield session
     finally:

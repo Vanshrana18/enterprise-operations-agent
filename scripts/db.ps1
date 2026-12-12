@@ -44,7 +44,7 @@ try {
             Assert-EnvFile
             Push-Location $BackendDir
             try {
-                uv run alembic upgrade head
+                uv run python -m alembic upgrade head
             } finally {
                 Pop-Location
             }
@@ -68,7 +68,7 @@ try {
             docker compose up -d --wait
             Push-Location $BackendDir
             try {
-                uv run alembic upgrade head
+                uv run python -m alembic upgrade head
                 uv run python -m app.devtools.seed
             } finally {
                 Pop-Location

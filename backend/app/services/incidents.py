@@ -9,11 +9,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import DomainValidationError, NotFoundError
+from app.domain.actor import Actor
 from app.domain.enums import IncidentStatus
 from app.persistence.models import AuditEvent, Incident, Service
 from app.schemas.incidents import IncidentCreate
 from app.services.audit import record_user_event
-from app.services.auth import Actor
 
 INCIDENT_RESOURCE = "incident"
 

@@ -3,7 +3,7 @@
 This document defines the package boundaries, data contracts and trust boundaries for the
 upcoming AI layers of **Enterprise Operations Agent**. Following the engineering principle
 of avoiding empty placeholder classes or fake agents, only components with a real, testable
-purpose exist in code today (`app/tools/contracts.py` and `app/tools/catalogue.py`). Each
+purpose exist in code today (`app/tools/` and `app/simulation/`). Each
 remaining package is added in the roadmap stage that first needs it.
 
 ---
@@ -19,7 +19,8 @@ bypassing them.
 | `app/prompts/` | Versioned prompt templates & data-delimiting wrappers. | System instructions, untrusted-input framing | Inline secrets, dynamic policy overrides | Stage 3 |
 | `app/schemas/ai.py` | Typed agent output contracts (observations, hypotheses, uncertainty, missing evidence, remediation proposals). | Pydantic validation & repair boundaries | Execution authority | Stage 3–4 |
 | `app/retrieval/` | Knowledge ingestion (parse, normalize, chunk, embed, store in pgvector) and permission-filtered retrieval. | Tenant & ACL pre-filtering, source IDs, freshness metadata | Treating retrieved text as executable instructions | Stage 2 |
-| `app/tools/` | **Implemented (contracts & allowlist):** typed input schemas and `TOOL_CATALOGUE`. **Next:** tool gateway + deterministic simulated ops adapter. | Allowlist enforcement, schema validation, permission check, redaction, audit | Arbitrary shell/SQL/cloud execution | Stage 0–1 (contracts), Stage 1/3/4 (adapter + gateway) |
+| `app/tools/` | **Implemented (Stage 1):** typed input/output contracts, `TOOL_CATALOGUE`, `OperationsAdapter` port and fail-closed read-only `ToolGateway`. **Next (Stage 4):** approval-bound state-changing execution. | Allowlist enforcement, schema validation, permission check, tenant target lookup, timeout, redaction, audit | Arbitrary shell/SQL/cloud execution | Stage 1 (read-only), Stage 4 (approved actions) |
+| `app/simulation/` | **Implemented (Stage 1):** deterministic `SimulatedOperationsEnvironment` (`orders_web_outage` and `healthy` scenarios, CRC32 jitter, idempotent `restart_service`). | Replayable health, logs, metrics, deployments and simulated recovery | Real infrastructure mutations | Stage 1 |
 | `app/policies/` | Deterministic policy engine (ADR-002). | Allow / deny / approval-required decisions from structured action + actor + service criticality | LLM calls | Stage 4 |
 | `app/approvals/` | Human-in-the-loop approval lifecycle. | Approver identity, canonical argument hash binding, expiry, one-time consumption | Self-approval by agents | Stage 4 |
 | `app/workflows/` | LangGraph stateful, checkpointed investigation graph. | Graph state, conditional branches, interrupt/resume via Postgres checkpointer | Direct DB mutation of permissions or audit | Stage 3–4 |

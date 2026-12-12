@@ -6,14 +6,17 @@ so a committed change always has its audit record and vice versa.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.core.request_context import get_correlation_id
+from app.domain.actor import Actor
 from app.domain.enums import ActorType
 from app.persistence.models import AuditEvent
-from app.services.auth import Actor
+
+TOOL_INVOCATION_RESOURCE = "tool_invocation"
 
 
 def record_user_event(
@@ -42,3 +45,32 @@ def record_user_event(
     )
     session.add(event)
     return event
+
+
+class DbAuditSink:
+    """Persists tool-gateway audit events.
+
+    Each invocation is committed immediately so denials and failures are durable even
+    if the calling workflow later aborts. Callers must not hold unrelated uncommitted
+    changes in the same session.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def record_tool_invocation(
+        self, actor: Actor, *, invocation_id: uuid.UUID, metadata: dict[str, Any]
+    ) -> None:
+        try:
+            record_user_event(
+                self._session,
+                actor,
+                event_type="tool.invoked",
+                resource_type=TOOL_INVOCATION_RESOURCE,
+                resource_id=str(invocation_id),
+                metadata=metadata,
+            )
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            raise

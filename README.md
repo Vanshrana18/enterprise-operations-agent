@@ -79,7 +79,7 @@ for start, stop, reset, migration and seed commands.
 ```powershell
 cd backend
 uv sync --python 3.13
-uv run alembic upgrade head
+uv run python -m alembic upgrade head
 uv run python -m app.devtools.seed --issue-tokens
 ```
 
@@ -103,9 +103,9 @@ Planned capabilities are **not** marked as completed.
 | Repository & Docker Compose DB definition | **Completed** | PostgreSQL 17 + `pgvector:0.8.1-pg17`, init script for `eoa_test`, `scripts/db.ps1` |
 | Initial DB schema & migrations | **Completed** | Alembic `0001`: `pgvector`, `tenants`, `roles`, `users`, `user_roles`, `api_tokens`, `services`, `incidents`, append-only `audit_events` |
 | Backend foundation & Incident/Service API | **Completed** | FastAPI app, config validation, structured JSON logging, correlation IDs, error envelopes, RBAC, `/health/live`, `/health/ready`, `/api/v1/services`, `/api/v1/incidents`, dev seed CLI |
-| Tool contracts & allowlist catalogue | **Completed** | Strict schemas & invariants for all 5 MVP tools (`backend/app/tools/`) |
-| Simulated ops adapter & tool gateway | **Not started** | Next milestone (completes Stage 1) |
-| Knowledge ingestion & pgvector RAG | **Not started** | Stage 2 |
+| Tool contracts & allowlist catalogue | **Completed** | Strict input/output schemas & invariants for all 5 MVP tools (`backend/app/tools/`) |
+| Simulated ops adapter & read-only tool gateway | **Completed** | Deterministic `SimulatedOperationsEnvironment` (`orders_web_outage`, `healthy`), 9-step fail-closed `ToolGateway` (budget, allowlist, RBAC, side-effect gate, strict validation, tenant lookup, timeout, secret redaction, durable audit), `app.devtools.diagnose` CLI |
+| Knowledge ingestion & pgvector RAG | **Not started** | Next milestone (Stage 2) |
 | Model gateway & Investigator LangGraph workflow | **Not started** | Stage 3 |
 | Deterministic policy engine, approvals, execution & verification | **Not started** | Stage 4 |
 | Specialist agents & MCP exposure | **Not started** | Stage 5 |

@@ -9,34 +9,33 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain.actor import Actor
 from app.domain.enums import UserStatus
-from app.domain.permissions import Permission, permissions_for
+from app.domain.permissions import permissions_for
 from app.persistence.models import ApiToken, User
+
+__all__ = ["Actor", "actor_for_user", "authenticate_token", "hash_token", "issue_token"]
 
 TOKEN_PREFIX = "eoa_"  # noqa: S105 - public token format prefix, not a secret
 _TOKEN_BYTES = 32
 _MAX_TOKEN_LENGTH = 128
 
 
-@dataclass(frozen=True, slots=True)
-class Actor:
-    """The authenticated principal for a request. Constructed only by the auth layer."""
-
-    user_id: uuid.UUID
-    tenant_id: uuid.UUID
-    username: str
-    roles: frozenset[str]
-    permissions: frozenset[Permission]
-
-    def has(self, permission: Permission) -> bool:
-        return permission in self.permissions
+def actor_for_user(user: User) -> Actor:
+    """Build the Actor for an already-authenticated, active user."""
+    role_names = frozenset(role.name.value for role in user.roles)
+    return Actor(
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        username=user.username,
+        roles=role_names,
+        permissions=permissions_for(role_names),
+    )
 
 
 def generate_token() -> str:
@@ -78,11 +77,4 @@ def authenticate_token(
     user = record.user
     if user.status is not UserStatus.ACTIVE:
         return None
-    role_names = frozenset(role.name.value for role in user.roles)
-    return Actor(
-        user_id=user.id,
-        tenant_id=user.tenant_id,
-        username=user.username,
-        roles=role_names,
-        permissions=permissions_for(role_names),
-    )
+    return actor_for_user(user)
